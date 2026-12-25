@@ -203,3 +203,10 @@ td:last-child, th:last-child { text-align: right; padding-left: 12px; }
   .advice .faces { display: flex; } .advice .faces .face { --size: 38px; } .gains li { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; } .gains li .faces { grid-column: 1 / -1; }
   .mains-table .faces { display: none; } .mains-table td, .mains-table th { padding-right: 6px; } .trials { padding: 4px; }
 }
+
+.welcome { max-width: 640px; padding-top: 48px; }
+.welcome .panel { padding: 22px; }
+.welcome li { margin-bottom: 8px; }
+.welcome .button { display: block; margin: 18px 0; padding: 12px; text-align: center; font: 700 1.15rem var(--display); color: #fff; background: linear-gradient(var(--flame), var(--flame-deep)); border-color: var(--gold); }
+.welcome a { color: #ffd98a; }
+@media (max-width: 760px) { .transfer { flex-wrap: wrap; } }

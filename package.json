@@ -7,7 +7,8 @@
     "dev": "vite --open",
     "dados": "node scripts/baixar.ts",
     "test": "vitest run",
-    "check": "tsc --noEmit"
+    "check": "tsc --noEmit",
+    "site": "vite build --mode site"
   },
   "dependencies": {
     "react": "^19.3.1",

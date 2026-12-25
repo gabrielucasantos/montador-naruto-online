@@ -5,7 +5,8 @@ import { modeById } from './engine/modes.ts'
 import type { Outcome, Request } from './engine/optimizer.ts'
 import { onlyUnlocked } from './engine/talents.ts'
 import type { Collection, IndexEntry, ModeId, Ranking, Result, Summon, Unit, Usage } from './engine/types.ts'
-import { call, Face, fmt, message, ModePicker, useNinjadex } from './App.tsx'
+import { call, SITE } from './api.ts'
+import { Face, fmt, message, ModePicker, useNinjadex } from './App.tsx'
 import { t } from './labels.ts'
 
 const ALL_SKILLS = 76
@@ -69,7 +70,7 @@ export function Advice({ index, summons, collection, details, setDetails, usage,
     const mode = modeById(modeId)
     // Candidatos: quem aparece no ranking por posição.
     const wanted = [...new Set(ranking?.positions.flat().map(n => n.slug) ?? [])]
-      .filter(s => bySlug.has(s) && !mainSlugs.has(s) && !(s in collection.owned))
+      .filter(s => bySlug.has(s) && !mainSlugs.has(s) && !(s in collection.owned) && (!SITE || details[s])) // no site só dá para testar quem veio no arquivo
     try {
       const have = { ...details }, used = { ...usage }
       const people = [...mains.map(m => m.slug), ...wanted, ...mine.map(n => n.slug)]

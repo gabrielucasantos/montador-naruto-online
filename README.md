@@ -20,6 +20,10 @@ O navegador abre em http://localhost:5173. Na primeira vez é preciso internet: 
 - **Evoluir**: compara os 5 Mains e mostra quais ninjas do ranking mais ajudariam.
 - **Exportar tudo / Importar tudo**: leva a sua coleção para outro computador.
 
+## No celular ou em outro computador
+
+O site https://gabrielucasantos.github.io/montador-naruto-online/ é o mesmo app, sem nenhum dado do jogo. No app do computador, clique em **Gerar arquivo do site** e importe o arquivo no site, uma vez por aparelho. Tudo fica guardado só naquele navegador. Não publique esse arquivo: ele tem a sua coleção e os textos do Nexus.
+
 ## Dados
 
 Vêm das páginas públicas do [Naruto Online Nexus](https://www.narutoonlinenexus.com), uma requisição por vez. A pasta `data`, com a sua coleção e os dados e imagens baixados, não vai para o repositório: não redistribua esse conteúdo.
@@ -31,3 +35,4 @@ As notas são um critério próprio, feito pela leitura automática dos textos. 
 - `npm test`: testes do motor
 - `npm run check`: confere os tipos
 - `npm run dados`: baixa tudo de novo
+- `npm run site`: gera o site em `dist`

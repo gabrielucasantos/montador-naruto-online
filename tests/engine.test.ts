@@ -1,3 +1,4 @@
+import { readPack } from '../src/api.ts'
 import { describe, expect, it } from 'vitest'
 import { runChain } from '../src/engine/chain.ts'
 import { comboFromText, toUnit, usesFromText } from '../src/engine/normalize.ts'
@@ -349,4 +350,11 @@ it('a invocação fica sempre com o Main', () => {
     const { units } = optimize({ main, ninjas: others, required: [], forbidden: [], allowSameCharacter: false, summons: [pet], mode: m.id, weights: m.weights }).results[0]
     expect(units.filter(u => u.summon).map(u => u.slug)).toEqual(['main'])
   }
+})
+
+it('o site só aceita o arquivo gerado pelo app', () => {
+  const good = { montador: 1, date: '', index: [{ slug: 'a' }], ninjas: {}, summons: [], usage: { ranking: null, ninjas: {} }, collection: { owned: {} } }
+  expect(readPack(JSON.stringify(good)).index).toHaveLength(1)
+  for (const bad of ['', '{}', 'null', JSON.stringify({ ...good, montador: 2 }), JSON.stringify({ ...good, ninjas: [] }), JSON.stringify({ main: 'x', owned: {} })])
+    expect(() => readPack(bad)).toThrow(/não é o arquivo do site/)
 })

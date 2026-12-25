@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { toUnit } from './engine/normalize.ts'
+import { call, loadPictures, makePack, pack, picture, readPack, savedCollection, savePack, SITE } from './api.ts'
 import { Advice } from './Advice.tsx'
 import { CELLS } from './engine/formation.ts'
 import type { Outcome, Request } from './engine/optimizer.ts'
@@ -9,14 +10,6 @@ import { canChase, toSummon } from './engine/summons.ts'
 import type { Collection, IndexEntry, Metric, ModeId, Ranking, Result, Skill, Summon, Unit, Usage } from './engine/types.ts'
 import { MOVES, t } from './labels.ts'
 
-export async function call<T>(url: string, body?: unknown): Promise<T> {
-  const res = await fetch('/local' + url, body === undefined ? undefined : {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
-  })
-  const data = await res.json()
-  if (!res.ok) throw new Error(data.error)
-  return data
-}
 export const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 
@@ -25,9 +18,10 @@ const Ninjadex = createContext<{ element: (slug: string) => string | undefined; 
 
 function Picture({ kind, id, name, element }: { kind: 'ninja' | 'invocacao' | 'habilidade'; id?: string; name: string; element?: string }) {
   const [failed, setFailed] = useState(false)
+  const src = id && picture(kind, id)
   return (
     <span className="face" data-kind={kind} data-element={element} aria-hidden="true">
-      {failed || !id ? name[0] : <img src={`/local/imagem/${kind}/${id}`} alt="" loading="lazy" onError={() => setFailed(true)} />}
+      {failed || !src ? name[0] : <img src={src} alt="" loading="lazy" onError={() => setFailed(true)} />}
     </span>
   )
 }
@@ -96,18 +90,22 @@ export function App() {
   const [collection, setCollection] = useState<Collection | null>(null)
   const [tab, setTab] = useState<'ninjas' | 'invocacoes' | 'montador' | 'evoluir' | 'usados'>('ninjas')
   const [error, setError] = useState('')
+  const [empty, setEmpty] = useState(false)
   const [sheet, setSheet] = useState<string | null>(null)
   const bySlug = useMemo(() => new Map(index.map(n => [n.slug, n])), [index])
   const dex = useMemo(() => ({ element: (slug: string) => bySlug.get(slug)?.element, show: setSheet }), [bySlug])
   const entry = sheet && bySlug.get(sheet)
 
-  useEffect(() => {
-    Promise.all([call<IndexEntry[]>('/index'), call<Record<string, any>>('/ninjas'), call<Collection>('/colecao'), call<any[]>('/invocacoes')])
-      .then(([i, d, c, s]) => { setSummons(s.map(toSummon)); setIndex(i); setDetails(d); setCollection(c) })
-      .catch(e => setError(message(e)))
+  const load = async () => {
+    if (SITE && !(await pack())) return setEmpty(true)
+    await loadPictures()
+    const main = Promise.all([call<IndexEntry[]>('/index'), call<Record<string, any>>('/ninjas'), call<Collection>('/colecao'), call<any[]>('/invocacoes')])
+      .then(([i, d, c, s]) => { setSummons(s.map(toSummon)); setIndex(i); setDetails(d); setCollection(c); setEmpty(false); setError('') })
     // Sem estes dados o app continua funcionando, só sem a prioridade dos melhores jogadores.
     call<{ ranking: Ranking; ninjas: Record<string, Usage> }>('/uso').then(setUsage).catch(() => {})
-  }, [])
+    return main
+  }
+  useEffect(() => { load().catch(e => setError(message(e))) }, [])
 
   const saving = useRef<Promise<unknown>>(Promise.resolve())
   const save = (c: Collection) => {
@@ -127,10 +125,10 @@ export function App() {
           <button aria-current={tab === 'evoluir'} onClick={() => setTab('evoluir')}>Evoluir</button>
           <button aria-current={tab === 'usados'} onClick={() => setTab('usados')}>Mais usados</button>
         </nav>
-        {collection && <Transfer index={index} summons={summons} collection={collection} save={save} setError={setError} />}
+        {collection && <Transfer index={index} summons={summons} collection={collection} save={save} setError={setError} reload={load} />}
       </header>
       {error && <p className="error" role="alert">{error}</p>}
-      {!collection ? !error && <main><p>Carregando os dados…</p></main> : (
+      {empty ? <Welcome setError={setError} done={load} /> : !collection ? !error && <main><p>Carregando os dados…</p></main> : (
         <>
           <main hidden={tab !== 'ninjas'}>
             <Ninjas index={index} collection={collection} save={save} />
@@ -155,15 +153,52 @@ export function App() {
   )
 }
 
-/** Exporta e importa a coleção inteira: Main (com nível e habilidades), ninjas com estrelas e invocações. */
-function Transfer({ index, summons, collection, save, setError }: {
-  index: IndexEntry[]; summons: Summon[]; collection: Collection; save: (c: Collection) => void; setError: (s: string) => void
-}) {
-  const exportFile = () => {
-    const url = URL.createObjectURL(new Blob([JSON.stringify(collection, null, 2)], { type: 'application/json' }))
-    Object.assign(document.createElement('a'), { href: url, download: 'minha-colecao.json' }).click()
-    URL.revokeObjectURL(url)
+function download(name: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }))
+  Object.assign(document.createElement('a'), { href: url, download: name }).click()
+  setTimeout(() => URL.revokeObjectURL(url), 10_000)
+}
+
+/** Site: lê o arquivo gerado no computador e guarda neste navegador. */
+function PackInput({ label, setError, done }: { label: string; setError: (s: string) => void; done: () => Promise<unknown> }) {
+  const read = async (file?: File) => {
+    if (!file) return
+    try {
+      const p = readPack(await file.text())
+      const mine = await savedCollection()
+      const same = mine && JSON.stringify(mine) === JSON.stringify(p.collection)
+      await savePack(p, !mine || (!same && confirm(`Trocar também a sua coleção pela do arquivo, com ${Object.keys(p.collection.owned).length} ninjas? Em Cancelar, só os dados do jogo são atualizados.`)))
+      await done()
+    } catch (e) { setError(message(e)) }
   }
+  return <label className="button">{label}<input type="file" accept="application/json,.json" onChange={e => { read(e.target.files?.[0]); e.target.value = '' }} /></label>
+}
+
+/** Primeira visita ao site: ainda não há dados neste navegador. */
+function Welcome({ setError, done }: { setError: (s: string) => void; done: () => Promise<unknown> }) {
+  return (
+    <main className="welcome">
+      <section className="panel">
+        <h2>Traga os seus dados para este aparelho</h2>
+        <p>Este site não guarda nem publica dados do jogo. Eles vêm de um arquivo gerado no app do seu computador:</p>
+        <ol>
+          <li>No computador, abra o app e clique em <b>Gerar arquivo do site</b>.</li>
+          <li>Se for usar no celular, envie o arquivo <b>dados-do-site.json</b> para ele.</li>
+          <li>Escolha o arquivo aqui embaixo. Só é preciso fazer isso uma vez por aparelho.</li>
+        </ol>
+        <PackInput label="Escolher arquivo" setError={setError} done={done} />
+        <p className="muted">Os dados e a sua coleção ficam só neste navegador. As imagens são carregadas do Naruto Online Nexus. Ainda não tem o app? Veja como instalar no <a href="https://github.com/gabrielucasantos/montador-naruto-online#readme">GitHub</a>.</p>
+      </section>
+      <p className="muted">Projeto de fã, sem ligação com a Bandai Namco, a Tencent ou a Oasis Games.</p>
+    </main>
+  )
+}
+
+/** Exporta e importa a coleção inteira: Main (com nível e habilidades), ninjas com estrelas e invocações. */
+function Transfer({ index, summons, collection, save, setError, reload }: {
+  index: IndexEntry[]; summons: Summon[]; collection: Collection; save: (c: Collection) => void; setError: (s: string) => void; reload: () => Promise<unknown>
+}) {
+  const exportFile = () => download('minha-colecao.json', JSON.stringify(collection, null, 2))
   const importFile = async (file?: File) => {
     if (!file) return
     try {
@@ -188,6 +223,8 @@ function Transfer({ index, summons, collection, save, setError }: {
       <label className="button">Importar tudo
         <input type="file" accept="application/json" onChange={e => { importFile(e.target.files?.[0]); e.target.value = '' }} />
       </label>
+      {SITE ? <PackInput label="Atualizar dados" setError={setError} done={reload} />
+        : <button title="Para usar no site publicado, no celular ou em outro computador" onClick={() => makePack().then(p => download('dados-do-site.json', JSON.stringify(p))).catch(e => setError(message(e)))}>Gerar arquivo do site</button>}
     </div>
   )
 }
